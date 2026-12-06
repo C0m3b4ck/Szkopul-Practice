@@ -18,7 +18,7 @@ int main()
         pochodnie.emplace_back(tmp);
     }
     // compute
-    sort(pochodnie.begin(), pochodnie.end(), greater<int>());
+    sort(pochodnie.begin(), pochodnie.end(), greater<long long>());
     /*for (long long i = 0; i < N; i++) // debug print
     {
         cout << pochodnie[i] << " ";
