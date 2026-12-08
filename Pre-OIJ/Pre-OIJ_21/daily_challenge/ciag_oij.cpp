@@ -9,7 +9,7 @@ int main()
     string buffer_str = "";
     long long oij_counter = 0;
     // compute
-    for (long long i = 0; i < input_str.size(); i++)
+    for (long long i = 0; i < (input_str.size() + 1); i++)
     {
         if (input_str[i] == 'o' || input_str[i] == 'i' || input_str[i] == 'j')
         {
