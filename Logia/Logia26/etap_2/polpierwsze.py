@@ -29,9 +29,6 @@ ones = []
 for i in range (len(primes)):
     ones.append(ile_jedynek(primes[i]))
 
-print(ones) # debug
-print(primes) # debug, see pruned primes
-
 largest_ones = 0
 largest_mul = 0
 
@@ -46,7 +43,4 @@ for j in range ((len(primes) - 1)):
             elif (one_count == largest_ones):
                 if (mul > largest_mul):
                     largest_mul = mul
-            
-            if (mul == 1982):
-                print("FOUND 1982 ", ones) # debug
 print(largest_mul, " ", largest_ones)
