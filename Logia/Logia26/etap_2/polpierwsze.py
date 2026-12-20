@@ -43,4 +43,4 @@ for j in range ((len(primes) - 1)):
             elif (one_count == largest_ones):
                 if (mul > largest_mul):
                     largest_mul = mul
-print(largest_mul, " ", largest_ones)
+print(largest_mul)
