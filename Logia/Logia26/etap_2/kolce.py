@@ -61,4 +61,5 @@ def kolce(liczba):
 # === TEST CALL (NOT IN ACTUAL SOLUTION) ===
 #arg = input()
 #kolce(arg)
+#t.hide()
 #t.done()
