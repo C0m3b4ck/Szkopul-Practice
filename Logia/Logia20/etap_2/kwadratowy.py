@@ -38,6 +38,7 @@ def koduj(napis):
     t.left(180)
     for i in range (len(napis)): # for each letter - call column draw
         rysuj_kolumne(napis[i], a)
+    t.hide()
     t.done()
 # MAIN - REMOVE FOR ACTUAL SOLUTION
 #t.speed(0) # REMOVE IN ACTUAL

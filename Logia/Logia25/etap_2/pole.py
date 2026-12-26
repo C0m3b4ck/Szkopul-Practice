@@ -39,5 +39,5 @@ def tarasy(number_arg):
     t.done()
     
 # MAIN - REMOVE FOR ACTUAL SOLUTION
-t.speed(0) # disallowed REMOVE BEFORE SUBMIT
-tarasy(12) 
+#t.speed(0) # disallowed REMOVE BEFORE SUBMIT
+#tarasy(2468) 
