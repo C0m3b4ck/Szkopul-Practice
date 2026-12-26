@@ -36,11 +36,10 @@ def koduj(napis):
     t.forward(380) # center
     t.pd()
     t.left(180)
-    # for each letter - call column draw
-    for i in range (len(napis)):
+    for i in range (len(napis)): # for each letter - call column draw
         rysuj_kolumne(napis[i], a)
-
+    t.done()
 # MAIN - REMOVE FOR ACTUAL SOLUTION
-t.speed(0) # REMOVE IN ACTUAL
-koduj("znadnilukrokodyle")
-t.done()
+#t.speed(0) # REMOVE IN ACTUAL
+#koduj("znadnilukrokodyle")
+#t.done()
