@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+# Choinka (r0d) - skrypt do testowania lokalnego.
+# Wersja: 2.0
+# Data: 14.12.2026
+#
+# Uruchamia Twoj program dwa razy:
+#   1. jako koder: na wejsciu "encoder" i liczba x, na wyjsciu choinka,
+#   2. jako dekoder: na wejsciu "decoder", h i ta sama choinka, na wyjsciu liczba x.
+# Potem wypisuje OK albo WRONG, komentarz oraz procent punktow za test.
+#
+# Dziala na Linuksie, macOS i Windowsie. Wymaga Pythona 3.8 lub nowszego,
+# a do programow w C++ i Ruscie odpowiednio g++ (lub clang++) i rustc.
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+TASKID = "r0d"
+
+MIN_X = 1
+MAX_X = 30_000_000_000
+MIN_H = 2
+MAX_H = 100
+FULL_POINTS_H = 10  # za choinke o wysokosci <= 10 jest 100% punktow,
+PARTIAL_POINTS = 50  # za wyzsza 50%.
+
+# Poprawna choinka ma najwyzej okolo 15 200 znakow, ale spacje na koncach wierszy moga ja wydluzyc.
+MAX_ENCODER_OUTPUT = 1_000_000
+MAX_DECODER_OUTPUT = 1_000
+
+WHITESPACE = " \t\r\n"
+
+# Lokalnie nie mierzymy czasu dokladnie, to tylko zabezpieczenie przed zapetleniem.
+TIMEOUT_SECONDS = 10
+
+WINDOWS = os.name == "nt"
+EXE_SUFFIX = ".exe" if WINDOWS else ".e"
+
+
+class Wrong(Exception):
+    """Bledna odpowiedz programu."""
+
+
+# ----------------------------------------------------------------------------
+# Sprawdzanie odpowiedzi
+# ----------------------------------------------------------------------------
+
+def normalized_lines(text):
+    # Dzieli tekst na wiersze, a biale znaki na koncach wierszy
+    # i puste wiersze na koncu wyjscia sa ignorowane.
+    lines = [line.rstrip(WHITESPACE) for line in text.split("\n")]
+    while lines and not lines[-1]:
+        lines.pop()
+    return lines
+
+
+# Komunikaty sa krotkie i podaja jeden powod bledu, bo serwer pokazuje tylko kilkaset znakow.
+
+def printable(c):
+    # Tabulatory i powroty karetki jako \t i \r, inne znaki specjalne i spoza ASCII jako '?'.
+    if c == "\t":
+        return "\\t"
+    if c == "\r":
+        return "\\r"
+    if not " " <= c <= "~":
+        return "?"
+    return c
+
+
+def quoted(text):
+    # Fragment wyjscia programu w cudzyslowie, najwyzej 30 znakow.
+    max_len = 30
+    result = "".join(printable(c) for c in text[:max_len])
+    return '"' + result + ("..." if len(text) > max_len else "") + '"'
+
+
+def count(n, one, few, many):
+    # Liczba z rzeczownikiem w dobrej formie, np. "1 spacja", "3 spacje", "5 spacji".
+    if n == 1:
+        noun = one
+    elif 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        noun = few
+    else:
+        noun = many
+    return f"{n} {noun}"
+
+
+def rows_count(n):
+    return count(n, "wiersz", "wiersze", "wierszy")
+
+
+def spaces_count(n):
+    return count(n, "spacja", "spacje", "spacji")
+
+
+def chars_count(n):
+    return count(n, "znak", "znaki", "znakow")
+
+
+def leading_spaces(row):
+    return len(row) - len(row.lstrip(" "))
+
+
+def check_tree(output):
+    """Sprawdza choinke od kodera. Zwraca jej wiersze (razem z pniem)."""
+    if len(output) > MAX_ENCODER_OUTPUT:
+        raise Wrong("Koder: za dlugie wyjscie")
+    lines = normalized_lines(output)
+    if not lines:
+        raise Wrong("Koder: brak choinki na wyjsciu")
+
+    # Najpierw pien: bez niego liczba wierszy nic nie mowi o wysokosci.
+    trunk = lines[-1]
+    if trunk.lstrip(" ") != "| |":
+        raise Wrong(f'Koder: ostatni wiersz powinien byc pniem "| |", otrzymano {quoted(trunk)}')
+
+    # Wysokosc to liczba wierszy bez pnia (a nie wciecie czubka): wtedy blad w spacjach
+    # jest zglaszany w wierszu, w ktorym jest, i nie zmienia tego, czego oczekujemy w innych.
+    h = len(lines) - 1
+    if h < MIN_H:
+        raise Wrong(f"Koder: korona ma {rows_count(h)}, a musi miec co najmniej {MIN_H}")
+    if h > MAX_H:
+        raise Wrong(f"Koder: korona ma {rows_count(h)}, a moze miec najwyzej {MAX_H}")
+    why_h = f" (h = {h}, bo choinka ma {rows_count(h + 1)})"
+
+    for i in range(1, h + 1):
+        row = lines[i - 1]
+        where = f"Koder: wiersz {i}: "
+        if not row:
+            raise Wrong(where + "pusty wiersz w koronie")
+        spaces = leading_spaces(row)
+        for j in range(spaces, len(row)):
+            if row[j] not in "*o":
+                raise Wrong(where + f"niedozwolony znak '{printable(row[j])}' w kolumnie {j + 1}, "
+                            "korona moze zawierac tylko '*' i 'o'")
+        if spaces != h - i:
+            raise Wrong(where + f"{spaces_count(spaces)} na poczatku zamiast {h - i}" + why_h)
+        ornaments = len(row) - spaces
+        if ornaments != 2 * i - 1:
+            raise Wrong(where + f"{chars_count(ornaments)} '*' lub 'o' zamiast {2 * i - 1}")
+
+    trunk_spaces = leading_spaces(trunk)
+    if trunk_spaces != h - 2:
+        raise Wrong(f"Koder: pien: {spaces_count(trunk_spaces)} na poczatku zamiast {h - 2}" + why_h)
+    return lines
+
+
+def decoder_input(tree):
+    h = len(tree) - 1
+    return f"decoder\n{h}\n" + "".join(row + "\n" for row in tree)
+
+
+def check_answer(x, output):
+    # Biale znaki wokol liczby sa ignorowane, ale sama liczba musi byc zapisana tak jak x
+    # (bez zer wiodacych i znaku '+').
+    answer = output[:MAX_DECODER_OUTPUT].strip(WHITESPACE)
+    if answer != str(x):
+        got = answer.replace("\r", "\\n").replace("\n", "\\n")
+        if len(got) > 30:
+            got = got[:30] + "..."
+        raise Wrong(f"Dekoder: oczekiwano {x}, otrzymano \"{got}\"")
+
+
+def points_for(h):
+    if h <= FULL_POINTS_H:
+        return 100, ""
+    return PARTIAL_POINTS, f"h = {h} > {FULL_POINTS_H}"
+
+
+# ----------------------------------------------------------------------------
+# Kompilowanie i uruchamianie
+# ----------------------------------------------------------------------------
+
+def resolve_program(arg):
+    # Rozpoznaje plik programu, dopisujac rozszerzenie dla nazwy bez niego.
+    path = Path(arg)
+    if path.suffix.lower() in (".cpp", ".py", ".rs", ".e", ".exe"):
+        if path.is_file():
+            return path.resolve()
+        raise SystemExit(f"Plik nie istnieje: {arg}")
+    for ext in (".cpp", ".py", ".rs", EXE_SUFFIX):
+        candidate = path.with_suffix(ext)
+        if candidate.is_file():
+            return candidate.resolve()
+    raise SystemExit(f"Nie znaleziono programu: {arg}")
+
+
+def compile_cpp(src, exe):
+    cxx = next((c for c in ("g++-14", "g++", "clang++") if shutil.which(c)), None)
+    if cxx is None:
+        raise SystemExit("Brak kompilatora C++ (g++ lub clang++).")
+    cmd = [cxx, "-O2", "-std=c++20", str(src), "-o", str(exe)]
+    # Program skompilowany statycznie nie potrzebuje dodatkowych bibliotek (wazne na Windowsie).
+    # Na macOS to nie dziala, a na Linuksie statyczne biblioteki nie zawsze sa zainstalowane.
+    if sys.platform != "darwin" and subprocess.run(cmd + ["-static"], stderr=subprocess.DEVNULL).returncode == 0:
+        return
+    if subprocess.run(cmd).returncode != 0:
+        raise SystemExit(f"Blad kompilacji: {src}")
+
+
+def compile_rs(src, exe):
+    if shutil.which("rustc") is None:
+        raise SystemExit("Brak kompilatora rustc.")
+    if subprocess.run(["rustc", "-O", "--edition", "2021", str(src), "-o", str(exe)]).returncode != 0:
+        raise SystemExit(f"Blad kompilacji: {src}")
+
+
+def build_command(path):
+    # Kompiluje program (jesli trzeba) i zwraca komende do jego uruchomienia.
+    suffix = path.suffix.lower()
+    if suffix == ".py":
+        return [sys.executable, str(path)]
+    if suffix in (".cpp", ".rs"):
+        exe = path.with_suffix(EXE_SUFFIX)
+        (compile_cpp if suffix == ".cpp" else compile_rs)(path, exe)
+        return [str(exe)]
+    if not WINDOWS and not os.access(path, os.X_OK):
+        raise SystemExit(f"Brak prawa wykonania: {path}")
+    return [str(path)]
+
+
+def run(command, role, stdin_text, verbose):
+    if verbose:
+        print(f"--- wejscie ({role}) ---\n{stdin_text}", end="", file=sys.stderr)
+    try:
+        result = subprocess.run(command, input=stdin_text.encode(), stdout=subprocess.PIPE,
+                                timeout=TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise Wrong(f"{role.capitalize()}: program dziala dluzej niz {TIMEOUT_SECONDS} s")
+    output = result.stdout.decode(errors="replace")
+    if verbose:
+        print(f"--- wyjscie ({role}) ---\n{output}", end="" if output.endswith("\n") else "\n", file=sys.stderr)
+    if result.returncode != 0:
+        raise Wrong(f"{role.capitalize()}: blad wykonania (kod wyjscia {result.returncode})")
+    return output
+
+
+def read_test(path):
+    text = Path(path).read_text() if path else sys.stdin.read()
+    try:
+        x = int(text.split()[0])
+    except (IndexError, ValueError):
+        x = None
+    if x is None or not MIN_X <= x <= MAX_X:
+        raise SystemExit(f"Niepoprawny test: oczekiwano liczby x od {MIN_X} do {MAX_X}.")
+    return x
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Uruchamia program dwa razy (koder i dekoder) i sprawdza odpowiedz.",
+        epilog=(
+            "Przyklady:\n"
+            f"  ./{TASKID}run {TASKID}.cpp {TASKID}0a.in\n"
+            f"  ./{TASKID}run {TASKID}.py {TASKID}0a.in -v\n"
+            f"  ./{TASKID}run {TASKID}.rs < {TASKID}0b.in\n"
+            "\n"
+            f"Na Windowsie zamiast ./{TASKID}run wpisz: python {TASKID}run\n"
+            "Program w C++ lub Ruscie jest kompilowany obok pliku zrodlowego."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("program", help="program: .cpp, .py, .rs lub skompilowany (albo nazwa bez rozszerzenia)")
+    parser.add_argument("test", nargs="?", help="plik z testem (domyslnie standardowe wejscie)")
+    parser.add_argument("-v", "--verbose", action="store_true",
+                        help="wypisz wejscie i wyjscie obu uruchomien (na standardowe wyjscie bledow)")
+    args = parser.parse_args()
+
+    command = build_command(resolve_program(args.program))
+    x = read_test(args.test)
+
+    try:
+        tree = check_tree(run(command, "koder", f"encoder\n{x}\n", args.verbose))
+        check_answer(x, run(command, "dekoder", decoder_input(tree), args.verbose))
+    except Wrong as wrong:
+        print(f"WRONG\n{wrong}\n0")
+        return 1
+    points, comment = points_for(len(tree) - 1)
+    print(f"OK\n{comment}\n{points}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
