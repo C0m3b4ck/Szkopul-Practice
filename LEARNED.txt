@@ -28,3 +28,4 @@ chwasty3.cpp:66:37: note:   ‘__gnu_cxx::__normal_iterator<std::pair<long long 
    66 |                 long long nth = find(xy_matrix.begin(), xy_matrix.end(), make_pair(field_nums[j].first, field_nums[j].second));
       |                                 ~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 /////
+* for vectors, need to use *max_element(vector.begin(), vector.end()); not max(vector.begin(), vector.end());
