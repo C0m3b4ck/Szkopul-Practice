@@ -6,9 +6,13 @@ For every *.cpp in the repo (excluding this directory and .git):
   - solved:  date of the last commit touching the file (git)
   - lines / characters / file size: measured from the file itself
 
+Updates both README.md ("## Problems") and README_PL.md ("## Zadania") with:
+  - an activity graph (commits per month, mermaid) at the top
+  - the solved-exercises table
+
 Usage:
-  python3 counter/update_table.py            # print table to stdout
-  python3 counter/update_table.py --write    # replace "## Problems" section in README.md
+  python3 counter/update_table.py            # print tables to stdout
+  python3 counter/update_table.py --write    # update both READMEs
   python3 counter/update_table.py --no-run   # skip compile/run (memory column = "-")
 """
 
@@ -22,7 +26,13 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 BUILD = os.path.join(HERE, "build")
-README = os.path.join(ROOT, "README.md")
+# readme filename -> (solutions-section heading, polish?)
+READMES = {
+    "README.md": ("## Problems", False),
+    "README_PL.md": ("## Zadania", True),
+}
+ACTIVITY_BEGIN = "<!-- ACTIVITY:BEGIN -->"
+ACTIVITY_END = "<!-- ACTIVITY:END -->"
 CXX = ["g++", "-O2", "-std=c++17", "-x", "c++"]
 RUN_TIMEOUT = 3
 COMPILE_TIMEOUT = 60
@@ -187,48 +197,133 @@ def collect(run=True):
     return rows
 
 
-def render(rows):
-    out = [
-        "Solutions sorted by most recently solved. "
-        "Regenerate with `python3 counter/update_table.py --write`.",
-        "",
-        "| File | Memory (peak RSS) | Solved | Lines | Characters | File size |",
-        "|------|-------------------|--------|-------|------------|-----------|",
-    ]
+def render(rows, pl):
+    if pl:
+        intro = ("Rozwiązania posortowane od najnowszego. "
+                 "Wygeneruj ponownie: `python3 counter/update_table.py --write`.")
+        header = ("| Plik | Pamięć (szczyt RSS) | Rozwiązano | Linii | Znaków | Rozmiar pliku |")
+        sep = "|------|---------------------|-------------|-------|---------|--------------|"
+        unsolved = "niezacommitowane"
+    else:
+        intro = ("Solutions sorted by most recently solved. "
+                 "Regenerate with `python3 counter/update_table.py --write`.")
+        header = "| File | Memory (peak RSS) | Solved | Lines | Characters | File size |"
+        sep = "|------|-------------------|--------|-------|------------|-----------|"
+        unsolved = "uncommitted"
+    out = [intro, "", header, sep]
     for r in rows:
         out.append("| `{}` | {} | {} | {} | {:,} | {} |".format(
             r["file"],
             f"{r['mem']} KB" if r["mem"] is not None else "-",
-            r["date"] or "uncommitted",
+            r["date"] or unsolved,
             r["lines"], r["chars"], human_size(r["size"]),
         ))
     return "\n".join(out)
 
 
-def write_readme(table):
-    with open(README, encoding="utf-8") as fh:
-        text = fh.read()
-    m = re.search(r"^## Problems[^\S\n]*$", text, re.M)
+def collect_activity():
+    """Return [(YYYY-MM, commit_count)] from the first commit to now, gap-filled."""
+    r = subprocess.run(
+        ["git", "log", "--format=%cs", "--no-merges"],
+        cwd=ROOT, capture_output=True, text=True, timeout=30,
+    )
+    counts = {}
+    for line in r.stdout.splitlines():
+        if line:
+            ym = line[:7]
+            counts[ym] = counts.get(ym, 0) + 1
+    if not counts:
+        return []
+    months = sorted(counts)
+    y, m = int(months[0][:4]), int(months[0][5:7])
+    ey, em = int(months[-1][:4]), int(months[-1][5:7])
+    out = []
+    while (y, m) <= (ey, em):
+        key = f"{y:04d}-{m:02d}"
+        out.append((key, counts.get(key, 0)))
+        m += 1
+        if m == 13:
+            y, m = y + 1, 1
+    return out
+
+
+def render_activity(activity, pl):
+    if pl:
+        title = "Aktywność: commity na miesiąc"
+        ylabel = "Commity"
+        note = "<!--Aktualizowane przez counter/update_table.py-->"
+    else:
+        title = "Activity: commits per month"
+        ylabel = "Commits"
+        note = "<!--Updated by counter/update_table.py-->"
+    labels = ", ".join(f'"{ym}"' for ym, _ in activity)
+    bars = ", ".join(str(n) for _, n in activity)
+    ymax = max(n for _, n in activity) if activity else 0
+    return "\n".join([
+        ACTIVITY_BEGIN,
+        "### " + title,
+        "",
+        "```mermaid",
+        "xychart-beta",
+        f'    title "{title}"',
+        f"    x-axis [{labels}]",
+        f'    y-axis "{ylabel}" 0 --> {ymax}',
+        f"    bar [{bars}]",
+        "```",
+        "",
+        note,
+        ACTIVITY_END,
+    ])
+
+
+def replace_section(text, heading, content, what):
+    m = re.search(re.escape(heading) + r"[^\S\n]*$", text, re.M)
     if not m:
-        sys.exit("could not find '## Problems' section in README.md")
+        sys.exit(f"could not find {what} section '{heading}'")
     rest = text[m.end():]
     end = re.search(r"^## ", rest, re.M)
     if not end:
-        sys.exit("'## Problems' section has no following '## ' heading")
-    new = text[:m.end()] + "\n\n" + table + "\n\n" + rest[end.start():]
-    with open(README, "w", encoding="utf-8") as fh:
-        fh.write(new)
-    print(f"updated {README}")
+        sys.exit(f"'{heading}' section has no following '## ' heading")
+    return text[:m.end()] + "\n\n" + content + "\n\n" + rest[end.start():]
+
+
+def insert_activity(text, block):
+    """Replace existing marker block, or insert before the first '## ' heading."""
+    if ACTIVITY_BEGIN in text and ACTIVITY_END in text:
+        pat = re.compile(
+            re.escape(ACTIVITY_BEGIN) + r".*?" + re.escape(ACTIVITY_END), re.S)
+        return pat.sub(lambda _: block, text, count=1)
+    m = re.search(r"^## ", text, re.M)
+    if not m:
+        sys.exit("no '## ' heading found to insert activity block before")
+    return text[:m.start()] + block + "\n\n" + text[m.start():]
+
+
+def write_readme(name, heading, pl, table, activity):
+    path = os.path.join(ROOT, name)
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    text = insert_activity(text, render_activity(activity, pl))
+    text = replace_section(text, heading, render(table, pl), name)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    print(f"updated {path}")
 
 
 def main():
     run = "--no-run" not in sys.argv
     rows = collect(run=run)
-    table = render(rows)
+    activity = collect_activity()
     if "--write" in sys.argv:
-        write_readme(table)
+        for name, (heading, pl) in READMES.items():
+            write_readme(name, heading, pl, rows, activity)
     else:
-        print(table)
+        for name, (heading, pl) in READMES.items():
+            print(f"--- {name} ---")
+            print(render_activity(activity, pl))
+            print()
+            print(render(rows, pl))
+            print()
 
 
 if __name__ == "__main__":
