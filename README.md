@@ -1,6 +1,6 @@
 # Szkopul-Practice
 Solutions to problems from [Szkopul](https://szkopul.edu.pl/), a Polish competitive programming platform.
-Some are from [USACO](https://usaco.org/).
+Some are from [USACO](https://usaco.org/), some from [OIJ](https://oij.edu.pl), some from [Mistrz Programowania](https://mistrz-programowania.oki.org.pl), some from [CodeForces](https://codeforces.com), many are unlabelled or from other sources.
 <br>Solved in C++.
 
 <!-- ACTIVITY:BEGIN -->
@@ -195,6 +195,7 @@ Solutions sorted by most recently solved. Regenerate with `python3 counter/updat
 
 ## Requirements
 - A C++ compiler (g++ recommended)
+- A Python 3.x interpreter (3.14 recommended)
 
 ## Installation
 1. Clone the repository:

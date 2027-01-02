@@ -1,6 +1,6 @@
 # Szkopul-Practice
 Rozwiązania zadań z platformy [Szkopul](https://szkopul.edu.pl/).
-Niektóre pochodzą z [USACO](https://usaco.org/).
+Niektóre pochodzą z [USACO](https://usaco.org/), niektóre z [OIJ](https://oij.edu.pl), niektóre z [Mistrz Programowania](https://mistrz-programowania.oki.org.pl), niektóre z [CodeForces](https://codeforces.com), wiele jest nieopisanych lub z innych źródeł.
 <br>Rozwiązane w C++.
 
 <!-- ACTIVITY:BEGIN -->
@@ -195,6 +195,7 @@ Rozwiązania posortowane od najnowszego. Wygeneruj ponownie: `python3 counter/up
 
 ## Wymagania
 - Kompilator C++ (zalecany g++)
+- Interpreter Pythona 3.x (zalecany 3.14)
 
 ## Instalacja
 1. Sklonuj repozytorium:
