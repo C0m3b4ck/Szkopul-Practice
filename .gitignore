@@ -18,3 +18,5 @@ program
 *.lib
 *.elf
 *.mem
+counter/build/
+__pycache__
