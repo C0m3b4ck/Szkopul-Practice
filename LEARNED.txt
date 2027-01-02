@@ -32,3 +32,4 @@ chwasty3.cpp:66:37: note:   ‘__gnu_cxx::__normal_iterator<std::pair<long long 
 * vectors are allocated with (N) not [N]
 * allocating vectors has massive speed advantage (but sacrifices memory)
 * int allocation can be faster than short allocation
+* cout << fixed << setprecision(3) << (M_PI * (2*r)) << "\n"; outputs significant digits after decimal point, without fixed it counts all significant digits
