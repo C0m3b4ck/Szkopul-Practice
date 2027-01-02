@@ -30,3 +30,4 @@ chwasty3.cpp:66:37: note:   ‘__gnu_cxx::__normal_iterator<std::pair<long long 
 /////
 * for vectors, need to use *max_element(vector.begin(), vector.end()); not max(vector.begin(), vector.end());
 * vectors are allocated with (N) not [N]
+* allocating vectors has massive speed advantage (but sacrifices memory)
