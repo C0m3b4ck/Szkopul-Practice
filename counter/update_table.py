@@ -7,7 +7,7 @@ For every *.cpp in the repo (excluding this directory and .git):
   - lines / characters / file size: measured from the file itself
 
 Updates both README.md ("## Problems") and README_PL.md ("## Zadania") with:
-  - an activity graph (commits per month, mermaid) at the top
+  - an activity graph (exercises solved per month, mermaid) at the top
   - the solved-exercises table
 
 Usage:
@@ -221,16 +221,12 @@ def render(rows, pl):
     return "\n".join(out)
 
 
-def collect_activity():
-    """Return [(YYYY-MM, commit_count)] from the first commit to now, gap-filled."""
-    r = subprocess.run(
-        ["git", "log", "--format=%cs", "--no-merges"],
-        cwd=ROOT, capture_output=True, text=True, timeout=30,
-    )
+def collect_activity(rows):
+    """Return [(YYYY-MM, exercises_solved)] from the first to the last solve, gap-filled."""
     counts = {}
-    for line in r.stdout.splitlines():
-        if line:
-            ym = line[:7]
+    for r in rows:
+        if r["date"]:
+            ym = r["date"][:7]
             counts[ym] = counts.get(ym, 0) + 1
     if not counts:
         return []
@@ -249,12 +245,12 @@ def collect_activity():
 
 def render_activity(activity, pl):
     if pl:
-        title = "Aktywność: commity na miesiąc"
-        ylabel = "Commity"
+        title = "Aktywność: rozwiązane ćwiczenia na miesiąc"
+        ylabel = "Ćwiczenia"
         note = "<!--Aktualizowane przez counter/update_table.py-->"
     else:
-        title = "Activity: commits per month"
-        ylabel = "Commits"
+        title = "Activity: exercises solved per month"
+        ylabel = "Exercises"
         note = "<!--Updated by counter/update_table.py-->"
     labels = ", ".join(f'"{ym}"' for ym, _ in activity)
     bars = ", ".join(str(n) for _, n in activity)
@@ -313,7 +309,7 @@ def write_readme(name, heading, pl, table, activity):
 def main():
     run = "--no-run" not in sys.argv
     rows = collect(run=run)
-    activity = collect_activity()
+    activity = collect_activity(rows)
     if "--write" in sys.argv:
         for name, (heading, pl) in READMES.items():
             write_readme(name, heading, pl, rows, activity)
